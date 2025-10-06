@@ -1,0 +1,743 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>San Mateo Shelter Locator</title>
+<meta name="theme-color" content="#0078d7" />
+<link rel="manifest" href="manifest.json" />
+<link rel="apple-touch-icon" href="icon-192.png" />
+
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap" rel="stylesheet">
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@latest/dist/leaflet-routing-machine.css"/>
+
+<style>
+  :root{ --brand-1:#007bff; --brand-2:#00bcd4; --muted:#666; }
+  html,body{height:100%;margin:0;font-family:'Roboto',Arial,sans-serif;background:#f5f7fb;color:#222;}
+  #map{height:100%;}
+  /* left control */
+  #controlToggle{position:absolute;bottom:15px;left:15px;z-index:1100;width:48px;height:48px;border-radius:50%;
+    background:linear-gradient(180deg,#fff,#f1f6ff);color:var(--brand-1);font-size:22px;font-weight:700;
+    display:flex;align-items:center;justify-content:center;box-shadow:0 6px 20px rgba(2,6,23,0.12);cursor:pointer;border:1px solid rgba(0,0,0,0.06);}
+  #controlPanel{position:absolute;bottom:80px;left:15px;z-index:1100;background:#fff;padding:14px;border-radius:14px;width:300px;
+    box-shadow:0 10px 30px rgba(2,6,23,0.08);display:none;border:1px solid rgba(0,0,0,0.06);}
+  #controlPanel h4{margin:0 0 8px;color:var(--brand-1);font-weight:600}
+  #controlPanel select,#controlPanel button,#controlPanel input{width:100%;margin-top:8px;padding:10px;border:1px solid #e6eefb;border-radius:8px;font-size:14px;}
+  #controlPanel button{background:linear-gradient(180deg,var(--brand-1),var(--brand-2));color:#fff;border:none;font-weight:700;cursor:pointer;box-shadow:0 6px 14px rgba(0,123,255,0.12);}
+  #controlPanel .btn-red{background:#e55353;color:#fff;}
+  @media(max-width:480px){#controlPanel{width:92vw;left:4vw;}}
+
+  /* admin panel (right slide + fade) */
+  #adminPanel{position:fixed;top:0;right:-480px;z-index:4200;width:420px;height:100%;background:linear-gradient(180deg,#fff,#f7fbff);padding:20px;border-left:6px solid var(--brand-1);
+    box-shadow:-12px 0 40px rgba(2,6,23,0.12);transition:right .36s cubic-bezier(.2,.9,.2,1), opacity .28s ease;overflow:auto;border-radius:12px 0 0 12px;opacity:0;pointer-events:none;}
+  #adminPanel.open{ right:0; opacity:1; pointer-events:auto; }
+  #adminPanel h3{ margin:0 0 16px; text-align:center; color:var(--brand-1); font-size:20px; font-weight:700; }
+  #adminPanel .closeBtn{ position:absolute; left:12px; top:12px; background:transparent; border:none; font-size:18px; cursor:pointer; color:#666; }
+  #adminPanel input,#adminPanel select,#adminPanel button{width:100%;margin-top:8px;padding:10px;border-radius:8px;border:1px solid #e6eefb;font-size:14px;}
+  #adminPanel button{background:linear-gradient(180deg,var(--brand-1),var(--brand-2));color:#fff;border:none;font-weight:700;cursor:pointer;}
+  #adminPanel .btn-danger{background:#e74c3c;color:#fff;}
+
+  /* login modal (full screen) */
+  .modal-backdrop{ position:fixed; inset:0; background:rgba(0,0,0,0.45); z-index:5500; display:flex; align-items:center; justify-content:center; }
+  .login-modal{ width:360px; max-width:92vw; background:linear-gradient(180deg,#fff,#f8fbff); border-radius:12px; padding:22px; box-shadow:0 30px 90px rgba(2,6,23,0.35); text-align:center; color:#123; }
+  .login-modal h2{ margin:0 0 12px; color:var(--brand-1); font-weight:700; }
+  .login-modal p{ margin:0 0 18px; color:var(--muted); font-size:14px; }
+  .login-modal input{ width:100%; padding:10px; margin-top:8px; border-radius:8px; border:1px solid #eef6ff; }
+  .login-modal button{ margin-top:12px; width:100%; padding:10px; border-radius:8px; border:none; font-weight:700; background:linear-gradient(180deg,var(--brand-1),var(--brand-2)); color:#fff; cursor:pointer; }
+
+  /* shelter info */
+  #shelterInfo{ position:fixed; right:18px; top:120px; z-index:3800; width:300px; background:#fff; border-radius:10px; padding:14px; box-shadow:0 14px 36px rgba(2,6,23,0.12); display:none; border:1px solid rgba(0,0,0,0.05); }
+  #shelterInfo h4{ margin:0 0 8px; color:var(--brand-1); font-size:16px; font-weight:700; }
+  #shelterInfo .closeInfo{ position:absolute; right:8px; top:8px; background:transparent;border:none;font-size:16px;cursor:pointer;color:#666; }
+  #shelterInfo .muted{ color:var(--muted); font-size:13px; }
+
+  /* gps legend */
+  #gpsLegend { position: absolute; top: 20px; left: 20px; background: rgba(255,255,255,0.98); padding: 10px 12px; border-radius: 10px; box-shadow: 0 8px 24px rgba(2,6,23,0.08); font-size: 14px; z-index: 1600; border:1px solid rgba(0,0,0,0.04); }
+  #gpsLegend div { display: flex; align-items: center; margin-bottom: 6px; }
+  #gpsLegend span.colorBox { display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: 8px; box-shadow: inset 0 -2px 0 rgba(0,0,0,0.08); }
+  #gpsLegend .green { background: #2ecc71; } #gpsLegend .orange { background: #ffb347; } #gpsLegend .red { background: #ff6b6b; }
+  #gpsLegend .legendClose{ position:absolute; right:8px; top:6px; border:none; background:transparent; font-size:14px; cursor:pointer; color:#444; }
+
+  /* files button and sidebar */
+  #filesBtn{ position:fixed; right:16px; bottom:20px; z-index:3600; width:56px; height:56px; border-radius:14px; display:none;
+    background:linear-gradient(135deg,var(--brand-1),var(--brand-2)); box-shadow:0 10px 30px rgba(0,123,255,0.18); border:none; color:#fff; align-items:center; justify-content:center; cursor:pointer; display:flex; }
+  #filesBtn .ico{ width:22px; height:22px; display:block; opacity:0.98; filter:drop-shadow(0 2px 6px rgba(0,0,0,0.1)); }
+  #filesSidebar{ position:fixed; right:86px; bottom:20px; z-index:3600; width:360px; max-height:54vh; overflow:auto; background:rgba(255,255,255,0.98); border-radius:12px; box-shadow:0 16px 44px rgba(2,6,23,0.12); padding:14px; display:none; border:1px solid rgba(0,0,0,0.05); }
+  #filesSidebar h4{ margin:0 0 10px; font-size:15px; color:#222; font-weight:700; }
+  .fileItem{ display:flex; align-items:center; justify-content:space-between; gap:12px; margin:8px 0; padding:10px; border-radius:10px; background:#fbfdff; border:1px solid #eef7ff; }
+  .fileItem .left{display:flex;align-items:center;gap:10px}
+  .fileItem .name{ font-weight:600; color:#0b3a84; }
+  .fileItem .meta{ font-size:12px; color:var(--muted) }
+  .fileItem button{ padding:6px 10px; border-radius:8px; border:none; cursor:pointer; font-weight:600 }
+  .fileItem .btn-load{ background:linear-gradient(180deg,var(--brand-1),var(--brand-2)); color:#fff; }
+  .fileItem .btn-unload{ background:#f1f3ff; color:var(--brand-1); border:1px solid rgba(0,123,255,0.06) }
+  .fileItem .btn-delete{ background:#feeef0; color:#c62828; }
+  .fileItem:hover{ transform:translateY(-3px); transition:all .14s ease; box-shadow:0 8px 20px rgba(2,6,23,0.06) }
+</style>
+</head>
+<body>
+  <div id="map"></div>
+
+  <!-- GPS Accuracy Legend -->
+  <div id="gpsLegend" aria-hidden="false">
+    <button class="legendClose" id="closeLegend" title="Hide legend">✖</button>
+    <div><span class="colorBox green"></span> Good (&lt;20m)</div>
+    <div><span class="colorBox orange"></span> Medium (20–100m)</div>
+    <div><span class="colorBox red"></span> Poor (&gt;100m)</div>
+  </div>
+
+  <!-- left control -->
+  <div id="controlToggle" title="Open controls">⋮</div>
+  <div id="controlPanel" aria-hidden="true">
+    <h4>Controls</h4>
+    <button id="locateBtn">Show My Location</button>
+    <select id="destination"><option value="">Select Shelter</option></select>
+    <button id="routeBtn">Route to Shelter</button>
+    <button id="stopRouteBtn" class="btn-red">Stop Routing</button>
+
+    <div style="margin-top:8px;">
+      <button id="downloadRouteBtn" style="background:linear-gradient(180deg,var(--brand-1),var(--brand-2));color:#fff;">⬇️ Save Current Route</button>
+      <div style="display:flex;gap:8px;margin-top:8px;">
+        <button id="loadOffline" style="background:#00b894;color:#fff;flex:1;">📂 Load From File</button>
+        <input type="file" id="uploadRoute" accept=".geojson,.json" style="display:none;"/>
+      </div>
+    </div>
+
+    <button id="findNearestBtn" style="margin-top:8px;background:#ff9f43;color:#fff;">🧭 Find Nearest (ORS)</button>
+  </div>
+
+  <!-- Admin panel (hidden, opens with Ctrl+Shift+A after login) -->
+  <div id="adminPanel" aria-hidden="true">
+    <button class="closeBtn" id="adminClose" title="Close admin">✖</button>
+    <h3>Admin Console</h3>
+
+    <div id="authArea">
+      <!-- this area will be shown only when not logged in inside adminPanel (fallback) -->
+      <input type="text" id="adminUser" placeholder="Admin email" />
+      <input type="password" id="adminPass" placeholder="Password" />
+      <button id="loginBtn">Login</button>
+      <button id="logoutBtn" style="display:none;">Logout</button>
+    </div>
+
+    <div id="shelterForm" style="display:none;margin-top:12px;">
+      <h4 style="margin-bottom:10px">Add / Update Shelter</h4>
+      <input type="text" id="shelterName" placeholder="Shelter Name" />
+      <input type="text" id="shelterLat" placeholder="Latitude" />
+      <input type="text" id="shelterLng" placeholder="Longitude" />
+      <input type="text" id="shelterCap" placeholder="Capacity (e.g. 100)" />
+      <input type="text" id="shelterManager" placeholder="Evacuation Center Manager Name" />
+      <input type="text" id="shelterContact" placeholder="Contact Number (e.g. 0917xxxxxxx)" />
+      <button id="addShelterBtn">Save Shelter</button>
+
+      <div style="margin-top:12px;border-top:1px dashed #eef6ff;padding-top:12px">
+        <h4>Delete Shelter</h4>
+        <select id="deleteShelterSelect"><option value="">-- Select Shelter --</option></select>
+        <button id="deleteShelterBtn" class="btn-danger">Delete Selected Shelter</button>
+      </div>
+
+      <div style="margin-top:12px;border-top:1px dashed #eef6ff;padding-top:12px">
+        <h4>Update Occupancy / Status</h4>
+        <select id="updateShelterSelect"><option value="">-- Select Shelter --</option></select>
+        <input type="number" id="updateOccupancy" placeholder="Current Occupancy" min="0" />
+        <button id="btnUpdate" class="btn-green">Update Occupancy</button>
+        <div style="display:flex;gap:8px;margin-top:8px;">
+          <button id="btnFull" class="btn-danger" style="flex:1">Mark Full</button>
+          <button id="btnAvailable" class="btn-green" style="flex:1">Mark Available</button>
+        </div>
+        <button id="refreshShelterBtn" style="background:#17a2b8;color:#fff;margin-top:10px;">Refresh Shelter List</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- shelter info -->
+  <div id="shelterInfo">
+    <button class="closeInfo" id="closeShelterInfo" title="Close">✖</button>
+    <h4 id="si_name">Shelter</h4>
+
+    <div id="si_manager" class="muted"></div>
+    <div id="si_contact" class="muted"></div>
+
+    <!-- hidden edit fields -->
+    <div id="si_editFields" style="display:none;margin-top:8px;">
+      <input id="si_manager_input" placeholder="Manager name" />
+      <input id="si_contact_input" placeholder="Contact number" />
+      <div style="display:flex;gap:8px;margin-top:8px;">
+        <button id="si_saveBtn" style="flex:1;background:linear-gradient(180deg,var(--brand-1),var(--brand-2));color:#fff;border:none;padding:8px;border-radius:8px;font-weight:700;">Save</button>
+        <button id="si_cancelBtn" style="flex:1;background:#f1f3ff;color:var(--brand-1);border:1px solid rgba(0,123,255,0.06);padding:8px;border-radius:8px;font-weight:700;">Cancel</button>
+      </div>
+    </div>
+
+    <div id="si_status" style="margin-top:8px;font-weight:700"></div>
+    <div id="si_capacity" class="muted" style="margin-top:6px;"></div>
+
+    <div style="margin-top:12px; display:flex; gap:8px;">
+      <button id="si_routeBtn" style="flex:1;background:linear-gradient(180deg,var(--brand-1),var(--brand-2));color:#fff;border:none;padding:10px;border-radius:8px;font-weight:700;">Route Here</button>
+      <button id="si_editBtn" style="flex:1;background:#fff;border:1px solid #e6eefb;padding:10px;border-radius:8px;font-weight:700;display:none;">Edit</button>
+    </div>
+  </div>
+
+  <!-- files icon + sidebar -->
+  <button id="filesBtn" title="Offline Routes">
+    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 7a2 2 0 0 1 2-2h3l2 2h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="rgba(255,255,255,0.06)"></path>
+    </svg>
+  </button>
+
+  <div id="filesSidebar">
+    <h4>Saved Offline Routes</h4>
+    <div id="filesList"></div>
+  </div>
+
+  <button id="installButton" style="display:none; position:fixed; bottom:220px; right:20px; z-index:3600;">⬇️</button>
+
+  <!-- LOGIN MODAL (initially hidden) -->
+  <div id="loginModal" class="modal-backdrop" style="display:none;">
+    <div class="login-modal" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
+      <h2 id="loginTitle">San Mateo Shelter Locator</h2>
+      <p>Sign in to access admin tools</p>
+      <input id="modalEmail" type="email" placeholder="Admin email" autocomplete="username" />
+      <input id="modalPass" type="password" placeholder="Password" autocomplete="current-password" />
+      <button id="modalLoginBtn">Sign in</button>
+      <div style="margin-top:12px;font-size:13px;color:var(--muted)">Press <strong>Ctrl+Shift+A</strong> to open the login panel.</div>
+    </div>
+  </div>
+
+  <!-- libs: Leaflet + polyline decorator -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.polylinedecorator/1.7.0/leaflet.polylineDecorator.min.js"></script>
+
+  <!-- Firebase modular (v12) and main script -->
+  <script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/12.3.0/firebase-app.js";
+  import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.3.0/firebase-auth.js";
+  import { getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/12.3.0/firebase-firestore.js";
+
+  // Firebase config (kept)
+  const firebaseConfig = {
+    apiKey: "AIzaSyDnELgmIyXPVQAk69rz9db1m4fV64QIQeE",
+    authDomain: "shelter-dcdab.firebaseapp.com",
+    projectId: "shelter-dcdab",
+    storageBucket: "shelter-dcdab.firebasestorage.app",
+    messagingSenderId: "192730355402",
+    appId: "1:192730355402:web:73a661300ab80e6db4c633"
+  };
+  const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  const db = getFirestore(app);
+
+  const ORS_API_KEY = "eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6IjRlOWEwZmJkZjAxODRmNjU5ODQzNzk2NTk3ZGRhMzFhIiwiaCI6Im11cm11cjY0In0=";
+
+  // Map
+  const map = L.map('map').setView([16.8827,121.5945],14);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(map);
+
+  let userMarker=null, watchId=null;
+  let routeLine=null, routeArrows=null;
+  let offlineRouteLayer=null, offlineRouteArrows=null;
+  let shelterMarkers=[]; // {id, marker, data}
+  let deferredPrompt=null;
+  let currentShelterId = null;
+
+  // DOM refs
+  const controlToggle = document.getElementById('controlToggle');
+  const controlPanel = document.getElementById('controlPanel');
+  const locateBtn = document.getElementById('locateBtn');
+  const destination = document.getElementById('destination');
+  const routeBtn = document.getElementById('routeBtn');
+  const stopRouteBtn = document.getElementById('stopRouteBtn');
+
+  const adminPanel = document.getElementById('adminPanel');
+  const adminClose = document.getElementById('adminClose');
+  const loginBtn = document.getElementById('loginBtn');
+  const logoutBtn = document.getElementById('logoutBtn');
+  const shelterForm = document.getElementById('shelterForm');
+
+  const addShelterBtn = document.getElementById('addShelterBtn');
+  const deleteShelterSelect = document.getElementById('deleteShelterSelect');
+  const deleteShelterBtn = document.getElementById('deleteShelterBtn');
+  const updateShelterSelect = document.getElementById('updateShelterSelect');
+  const updateOccupancy = document.getElementById('updateOccupancy');
+  const btnUpdate = document.getElementById('btnUpdate');
+  const btnFull = document.getElementById('btnFull');
+  const btnAvailable = document.getElementById('btnAvailable');
+  const refreshShelterBtn = document.getElementById('refreshShelterBtn');
+
+  const uploadRoute = document.getElementById('uploadRoute');
+  const loadOffline = document.getElementById('loadOffline');
+  const downloadRouteBtn = document.getElementById('downloadRouteBtn');
+  const findNearestBtn = document.getElementById('findNearestBtn');
+
+  const gpsLegend = document.getElementById('gpsLegend');
+  const closeLegend = document.getElementById('closeLegend');
+
+  const filesBtn = document.getElementById('filesBtn');
+  const filesSidebar = document.getElementById('filesSidebar');
+  const filesList = document.getElementById('filesList');
+
+  const shelterInfo = document.getElementById('shelterInfo');
+  const closeShelterInfo = document.getElementById('closeShelterInfo');
+  const si_name = document.getElementById('si_name');
+  const si_manager = document.getElementById('si_manager');
+  const si_contact = document.getElementById('si_contact');
+  const si_status = document.getElementById('si_status');
+  const si_capacity = document.getElementById('si_capacity');
+  const si_routeBtn = document.getElementById('si_routeBtn');
+  const si_editBtn = document.getElementById('si_editBtn');
+  const si_editFields = document.getElementById('si_editFields');
+  const si_manager_input = document.getElementById('si_manager_input');
+  const si_contact_input = document.getElementById('si_contact_input');
+  const si_saveBtn = document.getElementById('si_saveBtn');
+  const si_cancelBtn = document.getElementById('si_cancelBtn');
+
+  const installButton = document.getElementById('installButton');
+
+  const loginModal = document.getElementById('loginModal');
+  const modalEmail = document.getElementById('modalEmail');
+  const modalPass = document.getElementById('modalPass');
+  const modalLoginBtn = document.getElementById('modalLoginBtn');
+
+  /* IndexedDB for offline routes */
+  const DB_NAME = 'shelter_offline_db';
+  const DB_STORE = 'routes';
+  let idbProm = null;
+  function openDB(){
+    if(idbProm) return idbProm;
+    idbProm = new Promise((resolve,reject)=>{
+      const req = indexedDB.open(DB_NAME,1);
+      req.onupgradeneeded = e => { const idb = e.target.result; if(!idb.objectStoreNames.contains(DB_STORE)) idb.createObjectStore(DB_STORE,{keyPath:'name'}); };
+      req.onsuccess = e=>resolve(e.target.result);
+      req.onerror = e=>reject(e.target.error);
+    });
+    return idbProm;
+  }
+  async function saveRouteToDB(name, text){
+    const idb = await openDB();
+    return new Promise((res,rej)=>{
+      const tx = idb.transaction(DB_STORE,'readwrite'); const store = tx.objectStore(DB_STORE);
+      store.put({ name, data:text, savedAt:Date.now() });
+      tx.oncomplete = ()=>res(true); tx.onerror = e=>rej(e);
+    });
+  }
+  async function listRoutesFromDB(){
+    const idb = await openDB();
+    return new Promise((res,rej)=>{
+      const tx = idb.transaction(DB_STORE,'readonly'); const store = tx.objectStore(DB_STORE);
+      const all = store.getAll();
+      all.onsuccess = ()=>res(all.result || []); all.onerror = e=>rej(e);
+    });
+  }
+  async function deleteRouteFromDB(name){
+    const idb = await openDB();
+    return new Promise((res,rej)=>{
+      const tx = idb.transaction(DB_STORE,'readwrite'); const store = tx.objectStore(DB_STORE);
+      const r = store.delete(name); r.onsuccess = ()=>res(true); r.onerror = e=>rej(e);
+    });
+  }
+  async function getRouteFromDB(name){
+    const idb = await openDB();
+    return new Promise((res,rej)=>{
+      const tx = idb.transaction(DB_STORE,'readonly'); const store = tx.objectStore(DB_STORE);
+      const r = store.get(name); r.onsuccess = ()=>res(r.result? r.result.data : null); r.onerror = e=>rej(e);
+    });
+  }
+
+  /* files sidebar UI */
+  async function refreshFilesSidebar(){
+    const routes = await listRoutesFromDB();
+    if(routes.length === 0){ filesBtn.style.display='none'; filesSidebar.style.display='none'; filesList.innerHTML=''; return; }
+    filesBtn.style.display='flex';
+    filesList.innerHTML='';
+    routes.sort((a,b)=>b.savedAt-a.savedAt);
+    routes.forEach(r=>{
+      const div = document.createElement('div'); div.className='fileItem';
+      const left = document.createElement('div'); left.className='left';
+      left.innerHTML = `<svg width="28" height="22" viewBox="0 0 24 24" style="flex:0 0 auto"><path d="M3 7a2 2 0 0 1 2-2h3l2 2h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="rgba(0,123,255,0.06)"></path></svg><div><div class="name">${r.name}</div><div class="meta">${new Date(r.savedAt).toLocaleString()}</div></div>`;
+      const right = document.createElement('div');
+      const loadBtn = document.createElement('button'); loadBtn.textContent='Load'; loadBtn.className='btn-load';
+      const unloadBtn = document.createElement('button'); unloadBtn.textContent='Unload'; unloadBtn.className='btn-unload';
+      const delBtn = document.createElement('button'); delBtn.textContent='Delete'; delBtn.className='btn-delete';
+      loadBtn.onclick = async ()=> {
+        const txt = await getRouteFromDB(r.name); if(!txt) return alert('File not found');
+        try {
+          const geo = JSON.parse(txt);
+          if(offlineRouteLayer) { map.removeLayer(offlineRouteLayer); offlineRouteLayer=null; }
+          if(offlineRouteArrows){ map.removeLayer(offlineRouteArrows); offlineRouteArrows=null; }
+          offlineRouteLayer = L.geoJSON(geo, { style:{ color:'#8e44ad', weight:5, opacity:0.9 } }).addTo(map);
+          try {
+            offlineRouteArrows = L.polylineDecorator(offlineRouteLayer, {
+              patterns:[{ offset:12, repeat:30, symbol: L.Symbol.arrowHead({ pixelSize:10, polygon:true, pathOptions:{ fillOpacity:1, color:'#8e44ad', weight:0 } }) }]
+            }).addTo(map);
+          } catch(e){}
+          map.fitBounds(offlineRouteLayer.getBounds(), { padding:[40,40] });
+        } catch(e){ alert('Invalid geojson'); }
+      };
+      unloadBtn.onclick = ()=> {
+        if(offlineRouteLayer){ map.removeLayer(offlineRouteLayer); offlineRouteLayer=null; }
+        if(offlineRouteArrows){ map.removeLayer(offlineRouteArrows); offlineRouteArrows=null; }
+      };
+      delBtn.onclick = async ()=> {
+        if(!confirm('Delete "'+r.name+'"?')) return;
+        await deleteRouteFromDB(r.name);
+        await refreshFilesSidebar();
+      };
+      right.appendChild(loadBtn); right.appendChild(unloadBtn); right.appendChild(delBtn);
+      div.appendChild(left); div.appendChild(right);
+      filesList.appendChild(div);
+    });
+  }
+  filesBtn.onclick = ()=> { filesSidebar.style.display = (filesSidebar.style.display==='none' || filesSidebar.style.display==='') ? 'block' : 'none'; };
+
+  /* geolocation & legend */
+  function getAccuracyColor(acc){ if(acc<=20) return 'green'; if(acc<=100) return 'orange'; return 'red'; }
+  function startWatch(){
+    if(!navigator.geolocation){ alert('Geolocation not supported'); return; }
+    if(watchId!==null) return;
+    watchId = navigator.geolocation.watchPosition(pos=>{
+      const lat = pos.coords.latitude, lng = pos.coords.longitude, acc = pos.coords.accuracy;
+      const color = getAccuracyColor(acc);
+      if(userMarker) userMarker.setLatLng([lat,lng]); else userMarker = L.marker([lat,lng]).addTo(map).bindPopup('📍 You are here');
+      if(userMarker._accCircle) map.removeLayer(userMarker._accCircle);
+      userMarker._accCircle = L.circle([lat,lng],{ radius:acc, color, fillOpacity:0.12 }).addTo(map);
+      map.setView([lat,lng],16);
+    }, err=>{ alert('Geolocation error: '+err.message); stopWatch(); }, { enableHighAccuracy:true });
+  }
+  function stopWatch(){ if(watchId!==null){ navigator.geolocation.clearWatch(watchId); watchId=null; } }
+  locateBtn.onclick = ()=> {
+    if(watchId!==null){ stopWatch(); locateBtn.textContent='Show My Location'; if(userMarker) map.removeLayer(userMarker); userMarker=null; }
+    else { startWatch(); locateBtn.textContent='Stop Tracking'; }
+  };
+  closeLegend.onclick = ()=> gpsLegend.style.display='none';
+
+  /* shelters rendering */
+  function clearShelters(){ shelterMarkers.forEach(s=>{ try{ map.removeLayer(s.marker); if(s.label) map.removeLayer(s.label);}catch(e){} }); shelterMarkers=[]; destination.innerHTML='<option value="">Select Shelter</option>'; deleteShelterSelect.innerHTML='<option value="">-- Select Shelter --</option>'; updateShelterSelect.innerHTML='<option value="">-- Select Shelter --</option>'; }
+  function renderShelters(snapshot){
+    clearShelters();
+    snapshot.forEach(docSnap=>{
+      const s = docSnap.data();
+      if(!Array.isArray(s.coords)) return;
+      const [lat,lng] = s.coords;
+      const color = s.status === 'full' ? 'gray' : (s.status === 'available' ? 'green' : 'blue');
+      const marker = L.circleMarker([lat,lng],{ radius:8, color, fillColor:color, fillOpacity:0.9}).addTo(map);
+      marker.on('click', ()=> showShelterInfo(docSnap.id, s, marker));
+      shelterMarkers.push({ id:docSnap.id, marker, data:s });
+      const opt = document.createElement('option'); opt.value = docSnap.id; opt.textContent = s.name; destination.appendChild(opt);
+      const opt2 = document.createElement('option'); opt2.value = docSnap.id; opt2.textContent = s.name; deleteShelterSelect.appendChild(opt2);
+      const opt3 = document.createElement('option'); opt3.value = docSnap.id; opt3.textContent = s.name; updateShelterSelect.appendChild(opt3);
+    });
+  }
+  onSnapshot(collection(db,'shelters'), renderShelters);
+
+  function showShelterInfo(id, data, marker){
+    currentShelterId = id;
+    si_name.textContent = data.name || 'N/A';
+    si_manager.textContent = 'Manager: ' + (data.managerName || 'N/A');
+    si_contact.textContent = 'Contact: ' + (data.contactNumber || 'N/A');
+    si_status.innerHTML = data.status === 'full' ? '❌ Full' : '✅ ' + (data.status || 'Available');
+    si_capacity.textContent = (data.currentOccupancy||0) + ' / ' + (data.capacity || 'N/A');
+
+    // hide edit inputs by default
+    si_editFields.style.display='none';
+    si_manager_input.value = data.managerName || '';
+    si_contact_input.value = data.contactNumber || '';
+
+    // show edit button only if logged in
+    if(currentUser){
+      si_editBtn.style.display='inline-block';
+    } else {
+      si_editBtn.style.display='none';
+    }
+
+    shelterInfo.style.display = 'block';
+    si_routeBtn.onclick = ()=> startRouting(data.coords, data.status, id);
+    try { marker.setStyle && marker.setStyle({ radius:12 }); setTimeout(()=> marker.setStyle && marker.setStyle({ radius:8 }),1200); } catch(e){}
+  }
+  closeShelterInfo.onclick = ()=> shelterInfo.style.display='none';
+  destination.onchange = async ()=> {
+    const id = destination.value; if(!id) return;
+    const d = await getDoc(doc(db,'shelters',id)); if(d.exists()) { const mk = shelterMarkers.find(s=>s.id===id); showShelterInfo(id,d.data(), mk? mk.marker:null); }
+  };
+
+  /* routing (arrowed) */
+  async function startRouting(toCoords, status, id){
+    if(status === 'full'){ alert('❌ Shelter FULL.'); return; }
+    if(!userMarker){ alert('Set your location first.'); return; }
+    if(routeLine){ map.removeLayer(routeLine); routeLine=null; }
+    if(routeArrows){ map.removeLayer(routeArrows); routeArrows=null; }
+
+    const start = userMarker.getLatLng();
+    const endLat = toCoords[0], endLng = toCoords[1];
+
+    if(navigator.onLine){
+      try {
+        const res = await fetch('https://api.openrouteservice.org/v2/directions/driving-car/geojson', {
+          method:'POST', headers:{ 'Authorization': ORS_API_KEY, 'Content-Type':'application/json' },
+          body: JSON.stringify({ coordinates:[ [start.lng, start.lat], [endLng, endLat] ] })
+        });
+        const data = await res.json();
+        if(data && data.features && data.features.length>0 && data.features[0].geometry){
+          const coords = data.features[0].geometry.coordinates.map(c=>[c[1], c[0]]);
+          routeLine = L.polyline(coords, { color:'#007bff', weight:5, opacity:0.98, dashArray: null }).addTo(map);
+          map.fitBounds(routeLine.getBounds(), { padding:[40,40] });
+          try {
+            routeArrows = L.polylineDecorator(routeLine, {
+              patterns: [{ offset:12, repeat:28, symbol: L.Symbol.arrowHead({ pixelSize:10, polygon:true, pathOptions:{ fillOpacity:1, color:'#007bff', weight:0 } }) }]
+            }).addTo(map);
+          } catch(e){}
+          return;
+        }
+      } catch(e){ console.warn('ORS failed, fallback', e); }
+    }
+    // fallback
+    routeLine = L.polyline([ start, [endLat,endLng] ], { color:'#007bff', weight:5, opacity:0.95 }).addTo(map);
+    try {
+      routeArrows = L.polylineDecorator(routeLine, {
+        patterns: [{ offset:12, repeat:28, symbol: L.Symbol.arrowHead({ pixelSize:10, polygon:true, pathOptions:{ fillOpacity:1, color:'#007bff', weight:0 } }) }]
+      }).addTo(map);
+    } catch(e){}
+    map.fitBounds(routeLine.getBounds(), { padding:[40,40] });
+  }
+  routeBtn.onclick = ()=> {
+    const id = destination.value; if(!id || !userMarker){ alert('Select shelter and set location first.'); return; }
+    getDoc(doc(db,'shelters',id)).then(d=>{ if(d.exists()) startRouting(d.data().coords, d.data().status, id); });
+  };
+  stopRouteBtn.onclick = ()=> { if(routeLine){ map.removeLayer(routeLine); routeLine=null; } if(routeArrows){ map.removeLayer(routeArrows); routeArrows=null; } };
+
+  /* export current route (save to indexedDB + download) */
+  function routeToGeoJSON(){
+    try { if(!routeLine) return null; const ll = routeLine.getLatLngs(); const coords = ll.map(p=>[p.lng,p.lat]); return { type:'Feature', geometry:{ type:'LineString', coordinates:coords }, properties:{} }; } catch(e){ return null; }
+  }
+  downloadRouteBtn.onclick = async ()=>{
+    const geo = routeToGeoJSON(); if(!geo) return alert('⚠️ No route to save');
+    const nameBase = 'route_' + new Date().toISOString().replace(/[:.]/g,'-') + '.geojson';
+    const text = JSON.stringify(geo);
+    try { await saveRouteToDB(nameBase, text); await refreshFilesSidebar(); } catch(e){ console.warn('save to db failed', e); }
+    const blob = new Blob([text], { type:'application/geo+json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nameBase; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+    alert('✅ Route saved as "'+nameBase+'" (also saved to offline library).');
+  };
+
+  /* load from file input (manual) */
+  loadOffline.onclick = ()=> uploadRoute.click();
+  uploadRoute.onchange = (e)=>{
+    const file = e.target.files[0]; if(!file) return;
+    const reader = new FileReader();
+    reader.onload = async (evt)=>{
+      try {
+        const geo = JSON.parse(evt.target.result);
+        if(offlineRouteLayer){ map.removeLayer(offlineRouteLayer); offlineRouteLayer=null; }
+        if(offlineRouteArrows){ map.removeLayer(offlineRouteArrows); offlineRouteArrows=null; }
+        offlineRouteLayer = L.geoJSON(geo, { style:{ color:'#8e44ad', weight:5, opacity:0.9 } }).addTo(map);
+        try {
+          offlineRouteArrows = L.polylineDecorator(offlineRouteLayer, {
+            patterns: [{ offset:12, repeat:28, symbol: L.Symbol.arrowHead({ pixelSize:10, polygon:true, pathOptions:{ fillOpacity:1, color:'#8e44ad', weight:0 } }) }]
+          }).addTo(map);
+        } catch(e){}
+        map.fitBounds(offlineRouteLayer.getBounds());
+        if(confirm('Save this route to offline library for later?')){ await saveRouteToDB(file.name, evt.target.result); await refreshFilesSidebar(); }
+        alert('✅ Offline route "'+file.name+'" loaded!');
+      } catch(err){ console.error(err); alert('⚠️ Invalid file'); }
+    };
+    reader.readAsText(file);
+  };
+
+  /* ORS nearest (same approach as before) */
+  async function getRouteDistanceORS(start, end){
+    const eLat = Array.isArray(end) ? end[0] : (end.lat||0), eLng = Array.isArray(end) ? end[1] : (end.lng||0);
+    try {
+      const res = await fetch('https://api.openrouteservice.org/v2/directions/driving-car/geojson', {
+        method:'POST', headers:{ 'Authorization': ORS_API_KEY, 'Content-Type':'application/json' },
+        body: JSON.stringify({ coordinates:[ [start.lng, start.lat], [eLng, eLat] ] })
+      });
+      const data = await res.json();
+      if(data.features && data.features.length>0) return data.features[0].properties.summary.distance;
+    } catch(e){ console.warn('ORS error', e); }
+    return Infinity;
+  }
+  findNearestBtn.onclick = async ()=>{
+    if(!userMarker) return alert('📍 Location not found');
+    const userPos = userMarker.getLatLng(); let nearest=null, minDist=Infinity;
+    const snap = await getDocs(collection(db,'shelters'));
+    for(const d of snap.docs){ const s = d.data(); if(!s.coords) continue; const dist = await getRouteDistanceORS(userPos, s.coords); if(dist < minDist){ minDist = dist; nearest={id:d.id,data:s}; } }
+    if(nearest){ alert('🧭 Nearest: '+nearest.data.name+' ('+(minDist/1000).toFixed(2)+' km)'); startRouting(nearest.data.coords, nearest.data.status, nearest.id); } else alert('⚠️ No shelters found');
+  };
+
+  /* Admin auth & shelter CRUD (modular) */
+  loginBtn.onclick = async ()=>{
+    const user = document.getElementById('adminUser').value, pass = document.getElementById('adminPass').value;
+    try { await signInWithEmailAndPassword(auth,user,pass); document.getElementById('adminUser').value=''; document.getElementById('adminPass').value=''; loadDeleteList(); loadUpdateList(); } catch(e){ alert('Login failed: '+e.message); }
+  };
+  logoutBtn.onclick = async ()=> { await signOut(auth); };
+
+  addShelterBtn.onclick = async ()=>{
+    const name = document.getElementById('shelterName').value.trim();
+    const lat = parseFloat(document.getElementById('shelterLat').value);
+    const lng = parseFloat(document.getElementById('shelterLng').value);
+    const cap = document.getElementById('shelterCap').value.trim();
+    const manager = document.getElementById('shelterManager').value.trim();
+    const contact = document.getElementById('shelterContact').value.trim();
+    if(!name || isNaN(lat) || isNaN(lng) || !cap){ alert('Fill all required fields.'); return; }
+    await setDoc(doc(db,'shelters',name), { name, coords:[lat,lng], capacity:cap, currentOccupancy:0, status:'available', managerName: manager||'', contactNumber: contact||'' });
+    alert('✅ Shelter saved!');
+    ['shelterName','shelterLat','shelterLng','shelterCap','shelterManager','shelterContact'].forEach(id=>document.getElementById(id).value='');
+    loadDeleteList(); loadUpdateList();
+  };
+
+  deleteShelterBtn.onclick = async ()=>{
+    const id = deleteShelterSelect.value; if(!id) return alert('Select a shelter to delete'); if(!confirm('Delete selected shelter?')) return;
+    try{ await deleteDoc(doc(db,'shelters',id)); alert('✅ Shelter deleted'); loadDeleteList(); loadUpdateList(); } catch(e){ console.error(e); alert('Delete failed'); }
+  };
+
+  async function loadDeleteList(){ deleteShelterSelect.innerHTML='<option value="">-- Select Shelter --</option>'; const snap = await getDocs(collection(db,'shelters')); snap.forEach(d=>{ const opt = document.createElement('option'); opt.value=d.id; opt.textContent=d.data().name; deleteShelterSelect.appendChild(opt); }); }
+  async function loadUpdateList(){ updateShelterSelect.innerHTML='<option value="">-- Select Shelter --</option>'; const snap = await getDocs(collection(db,'shelters')); snap.forEach(d=>{ const opt = document.createElement('option'); opt.value=d.id; opt.textContent=d.data().name; updateShelterSelect.appendChild(opt);}); updateShelterSelect.onchange = async ()=>{ if(!updateShelterSelect.value) return; const d = await getDoc(doc(db,'shelters',updateShelterSelect.value)); if(d.exists()) updateOccupancy.value = d.data().currentOccupancy || 0; }; }
+  refreshShelterBtn.onclick = ()=> { loadDeleteList(); loadUpdateList(); };
+
+  btnUpdate.onclick = async ()=> { const id = updateShelterSelect.value; const occ = parseInt(updateOccupancy.value)||0; if(!id) return alert('Select shelter first.'); await updateDoc(doc(db,'shelters',id),{ currentOccupancy: occ }); alert('✅ Occupancy updated'); };
+  btnFull.onclick = async ()=> { const id = updateShelterSelect.value; const occ = parseInt(updateOccupancy.value)||0; if(!id) return alert('Select shelter first.'); await updateDoc(doc(db,'shelters',id),{ currentOccupancy: occ, status:'full' }); alert('✅ Shelter marked FULL'); };
+  btnAvailable.onclick = async ()=> { const id = updateShelterSelect.value; const occ = parseInt(updateOccupancy.value)||0; if(!id) return alert('Select shelter first.'); await updateDoc(doc(db,'shelters',id),{ currentOccupancy: occ, status:'available' }); alert('✅ Shelter marked AVAILABLE'); };
+
+  /* Admin open/close using Ctrl+Shift+A -> show login modal first if not logged in */
+  let pendingOpenAdmin = false;
+  function openAdminPanel(){
+    adminPanel.classList.add('open');
+    adminPanel.setAttribute('aria-hidden','false');
+    // focus email if visible
+    setTimeout(()=>{ const iu = document.getElementById('adminUser'); if(iu) iu.focus(); }, 220);
+  }
+  function closeAdminPanel(){
+    adminPanel.classList.remove('open');
+    adminPanel.setAttribute('aria-hidden','true');
+  }
+
+  document.addEventListener('keydown', function(e){
+    if(e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if(e.ctrlKey && e.shiftKey && e.code === 'KeyA'){
+      e.preventDefault();
+      // if logged in -> toggle admin panel
+      if(currentUser){
+        if(adminPanel.classList.contains('open')) closeAdminPanel(); else openAdminPanel();
+      } else {
+        // show login modal
+        loginModal.style.display='flex';
+        modalEmail.focus();
+        pendingOpenAdmin = true;
+      }
+    }
+  });
+  adminClose.onclick = ()=> closeAdminPanel();
+
+  /* modal login handling */
+  modalLoginBtn.onclick = async ()=>{
+    const email = modalEmail.value.trim();
+    const pass = modalPass.value;
+    if(!email || !pass) return alert('Enter email & password');
+    try {
+      await signInWithEmailAndPassword(auth, email, pass);
+      // hide modal and open admin panel
+      loginModal.style.display='none';
+      modalEmail.value=''; modalPass.value='';
+      // after auth state change will open panel if requested
+      if(pendingOpenAdmin){ openAdminPanel(); pendingOpenAdmin = false; }
+    } catch(err){ alert('Login failed: '+err.message); }
+  };
+
+  // allow pressing Enter key inside modal to submit
+  modalPass.addEventListener('keypress', (ev)=>{ if(ev.key === 'Enter') modalLoginBtn.click(); });
+
+  /* control toggle */
+  controlToggle.onclick = ()=> { const isHidden = controlPanel.style.display === "none" || controlPanel.style.display === ""; controlPanel.style.display = isHidden ? "block" : "none"; };
+
+  /* files init */
+  (async ()=>{ await refreshFilesSidebar(); })();
+
+  /* PWA install */
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; installButton.style.display='block'; });
+  installButton.onclick = async ()=> { if(!deferredPrompt) return; deferredPrompt.prompt(); deferredPrompt = null; installButton.style.display='none'; };
+
+  /* auth state and UI wiring */
+  let currentUser = null;
+  onAuthStateChanged(auth, user => {
+    currentUser = user;
+    if(user){
+      // show admin UI elements
+      shelterForm.style.display = 'block';
+      loginBtn.style.display='none';
+      logoutBtn.style.display='block';
+      // show edit on shelter popup if open
+      si_editBtn.style.display = 'inline-block';
+      // if pending open admin because modal invoked it, open
+      if(pendingOpenAdmin){ openAdminPanel(); pendingOpenAdmin = false; loginModal.style.display='none'; }
+      loadDeleteList(); loadUpdateList();
+    } else {
+      shelterForm.style.display = 'none';
+      loginBtn.style.display='block';
+      logoutBtn.style.display='none';
+      si_editBtn.style.display = 'none';
+      // close admin panel when logged out
+      closeAdminPanel();
+    }
+  });
+
+  /* shelter popup edit/save handlers */
+  si_editBtn.onclick = ()=>{
+    // show input fields
+    si_editFields.style.display='block';
+    // hide static text while editing
+    si_manager.style.display='none';
+    si_contact.style.display='none';
+  };
+  si_cancelBtn.onclick = ()=>{
+    si_editFields.style.display='none';
+    si_manager.style.display='';
+    si_contact.style.display='';
+  };
+  si_saveBtn.onclick = async ()=>{
+    if(!currentShelterId) return alert('No shelter selected');
+    const newManager = si_manager_input.value.trim();
+    const newContact = si_contact_input.value.trim();
+    try {
+      await updateDoc(doc(db,'shelters',currentShelterId), { managerName: newManager, contactNumber: newContact });
+      // reflect changes in UI
+      si_manager.textContent = 'Manager: ' + (newManager || 'N/A');
+      si_contact.textContent = 'Contact: ' + (newContact || 'N/A');
+      si_editFields.style.display='none';
+      si_manager.style.display='';
+      si_contact.style.display='';
+      alert('✅ Shelter contact updated');
+    } catch(e){ console.error(e); alert('Update failed: '+e.message); }
+  };
+
+  /* save changes to manager/contact also when admin edits via admin form (update list) */
+  // (handled by standard updateDoc functions when admins use the Add/Update UI)
+
+  </script>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
